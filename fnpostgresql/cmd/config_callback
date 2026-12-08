@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# 功能：配置变更后生效。重写 postgresql.conf 与 pg_hba.conf、按需同步账号，并重启服务。
+# 用法：由飞牛 fnOS 在配置写回后调用，无需手工执行。
+# 返回：0 成功；1 失败（错误信息写入 TRIM_TEMP_LOGFILE）。
+
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "${TRIM_APPDEST:-/var/apps/asia.xiaoxaio.postgresql/target}/scripts/common.sh"
+
+was_running="false"
+if is_running; then
+    was_running="true"
+fi
+
+ensure_dirs
+ensure_pg_tree
+
+# 账号同步要独占数据目录，因此先停服务，改完配置再统一启动
+if is_running; then
+    log_msg "config_callback: 停止 PostgreSQL 以应用配置"
+    bash "${APP_BASE}/cmd/main" stop || fail "配置变更前停止 PostgreSQL 失败"
+fi
+
+# 只有表单里出现账号相关字段、且确实需要变更时才同步
+need_sync="false"
+if [[ -n "${wizard_postgres_password:-}" ]]; then
+    need_sync="true"
+fi
+if [[ "${wizard_postgres_scope:-localhost}" != "localhost" ]]; then
+    need_sync="true"
+fi
+if [[ -n "${wizard_db_name:-}" && -n "${wizard_db_user:-}" && -n "${wizard_db_password:-}" ]]; then
+    need_sync="true"
+fi
+
+# 先同步账号、再写配置：同步会探测/记录真实超级用户名（历史数据目录），
+# 之后的 pg_hba.conf 才能以正确的角色名生成。
+if [[ "$need_sync" == "true" ]]; then
+    create_db_flag="$(normalize_bool "${wizard_create_db:-true}")"
+    if ! sync_accounts "${wizard_postgres_password:-}" "${wizard_db_name:-}" "${wizard_db_user:-}" \
+            "${wizard_db_password:-}" "$create_db_flag"; then
+        log_msg "config_callback: 账号同步未完成，请查看 ${ERR_LOG}"
+    fi
+else
+    log_msg "config_callback: 本次没有账号变更"
+fi
+
+# 监听地址跟随账号来源：只有本次真的改了账号范围才重算，
+# 否则沿用现有配置，避免"只改端口"把监听范围意外收窄。
+if [[ "$need_sync" == "true" ]]; then
+    write_conf_from_wizard "$(bind_address_for_scopes "${wizard_postgres_scope:-localhost}" "${wizard_remote_scope:-localhost}")"
+else
+    write_conf_from_wizard
+fi
+log_msg "config_callback: 已重写 postgresql.conf 与 pg_hba.conf"
+
+if [[ "$was_running" == "true" ]]; then
+    log_msg "config_callback: 启动 PostgreSQL 使配置生效"
+    if ! bash "${APP_BASE}/cmd/main" start; then
+        fail "配置已保存，但 PostgreSQL 重启失败，请查看 ${ERR_LOG}"
+    fi
+else
+    log_msg "config_callback: PostgreSQL 未运行，配置将在下次启动时生效"
+fi
+
+exit 0

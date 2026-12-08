@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# 功能：配置变更前置校验。只校验本次表单提交的字段，缺省字段沿用现有配置。
+# 用法：由飞牛 fnOS 在应用配置提交后、写回配置前调用。
+# 返回：0 通过；1 失败（错误信息写入 TRIM_TEMP_LOGFILE）。
+
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "${TRIM_APPDEST:-/var/apps/asia.xiaoxaio.postgresql/target}/scripts/common.sh"
+
+port="${wizard_port:-}"
+buffers="${wizard_shared_buffers_mb:-}"
+maxconn="${wizard_max_connections:-}"
+
+log_msg "config_init: 校验配置参数"
+
+if [[ -n "$port" ]] && { ! is_uint "$port" || (( port < 1024 || port > 65535 )); }; then
+    fail "服务端口必须是 1024-65535 之间的整数，当前值：${port}"
+fi
+
+if [[ -n "$buffers" ]] && { ! is_uint "$buffers" || (( buffers < 32 || buffers > 65536 )); }; then
+    fail "共享内存 shared_buffers 必须是 32-65536 之间的整数（单位 MB），当前值：${buffers}"
+fi
+
+if [[ -n "$maxconn" ]] && { ! is_uint "$maxconn" || (( maxconn < 10 || maxconn > 10000 )); }; then
+    fail "最大连接数必须是 10-10000 之间的整数，当前值：${maxconn}"
+fi
+
+# ---- 账号相关字段：留空表示不改动，非空才校验 ----
+postgres_password="${wizard_postgres_password:-}"
+postgres_scope="${wizard_postgres_scope:-localhost}"
+remote_scope="${wizard_remote_scope:-localhost}"
+db_user="${wizard_db_user:-}"
+db_name="${wizard_db_name:-}"
+db_password="${wizard_db_password:-}"
+db_confirm="${wizard_db_password_confirm:-}"
+
+case "$postgres_scope" in
+    localhost|ipv4|ipv6|all) ;;
+    *) fail "postgres 允许连接的来源只能是 localhost、ipv4、ipv6 或 all，当前值：${postgres_scope}" ;;
+esac
+
+case "$remote_scope" in
+    localhost|ipv4|ipv6|all) ;;
+    *) fail "业务账号允许连接的来源只能是 localhost、ipv4、ipv6 或 all，当前值：${remote_scope}" ;;
+esac
+
+if [[ -n "$postgres_password" ]] && (( ${#postgres_password} < 8 )); then
+    fail "postgres 密码至少 8 位（留空表示不修改）"
+fi
+
+if [[ -n "$db_user" ]] && ! is_pg_ident "$db_user"; then
+    fail "数据库账号需以小写字母开头，仅限小写字母、数字、下划线，最长 63 位，当前值：${db_user}"
+fi
+
+if [[ -n "$db_user" ]] && [[ "$db_user" == "$(current_superuser)" ]]; then
+    fail "数据库账号不能与超级用户名相同（超级用户：$(current_superuser)），请更换数据库账号"
+fi
+
+if [[ -n "$db_name" ]] && ! is_pg_ident "$db_name"; then
+    fail "数据库名需以小写字母开头，仅限小写字母、数字、下划线，最长 63 位，当前值：${db_name}"
+fi
+
+if [[ -n "$db_password" ]]; then
+    if (( ${#db_password} < 8 )); then
+        fail "账号密码至少 8 位（留空表示不修改）"
+    fi
+    if [[ -n "$db_confirm" && "$db_password" != "$db_confirm" ]]; then
+        fail "两次输入的账号密码不一致"
+    fi
+fi
+
+# 建库需要库名、账号、密码三者齐全，缺一个就视为"不同步业务账号"
+if [[ ( -n "$db_name" && -z "$db_user" ) || ( -z "$db_name" && -n "$db_user" ) ]]; then
+    fail "创建业务库需要同时填写库名与账号（或两者都留空）"
+fi
+
+if [[ -n "$db_name" && -n "$db_user" && -z "$db_password" ]]; then
+    fail "创建或同步业务账号需要填写账号密码；只想改库名请先建账号"
+fi
+
+log_msg "config_init: 校验通过"
+exit 0

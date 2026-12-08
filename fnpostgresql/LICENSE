@@ -1,0 +1,38 @@
+fnOS 应用封装部分（manifest、cmd/ 脚本、wizard/、config/、app/scripts/、app/bin/）
+Copyright (c) 2026 xiaolu
+
+本封装部分以 MIT 许可证发布：
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+随包分发的 PostgreSQL 二进制文件（app/postgresql.tar.xz，解压后位于 pgsql/ 目录）
+Portions Copyright (c) 1996-2026, The PostgreSQL Global Development Group
+Portions Copyright (c) 1994, The Regents of the University of California
+
+PostgreSQL 以 PostgreSQL Licence（类 BSD/MIT 的宽松许可证）发布，允许商业与
+非商业再分发，前提是保留上述版权声明。解压后的 COPYRIGHT 文件即完整许可证文本，
+构建脚本会校验该文件存在后再打包。
+
+PostgreSQL Licence 全文：https://www.postgresql.org/about/licence/
+
+二进制由 theseus-rs/postgresql-binaries 项目在公开 CI 中自 PostgreSQL 官方源码
+构建（含 SBOM 与来源证明），本项目未修改任何二进制内容。包内各依赖库
+（ICU、OpenSSL、libxml2、readline 等）的许可证文本见解压后 pgsql/ 下相应文件。

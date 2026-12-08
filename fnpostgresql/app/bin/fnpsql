@@ -1,0 +1,27 @@
+#!/bin/bash
+# fnpsql：psql 客户端入口（安装后通过 usr-local-linker 链接到 /usr/local/bin/fnpsql）
+# 已预置本应用的 socket 目录与端口，直接 fnpsql -U postgres 即可连库（需输入密码）。
+
+APP_BASE="/var/apps/asia.xiaoxaio.postgresql"
+PGDATA="${APP_BASE}/var/data"
+BIN="${APP_BASE}/target/pgsql/bin/psql"
+
+if [ ! -f "${PGDATA}/postgresql.conf" ]; then
+  echo "未找到 ${PGDATA}/postgresql.conf，应用可能尚未完成安装。" >&2
+  exit 1
+fi
+
+# 从托管配置读取监听端口
+PORT="$(awk -F"'" '/^[[:space:]]*port[[:space:]]*=[[:space:]]*'"'"'/{print $2; exit}' "${PGDATA}/postgresql.conf")"
+[ -n "$PORT" ] || PORT=5432
+
+# 包内自带依赖库目录存在时生效（二进制自带 RUNPATH，通常无需注入）
+if [ -d "${APP_BASE}/target/lib" ]; then
+  LD_LIBRARY_PATH="${APP_BASE}/target/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  export LD_LIBRARY_PATH
+fi
+
+# socket 目录经 PGHOST 指向应用运行目录；显式传 -h/-p 时以用户参数为准
+export PGHOST="${APP_BASE}/var/run"
+export PGPORT="$PORT"
+exec "$BIN" "$@"

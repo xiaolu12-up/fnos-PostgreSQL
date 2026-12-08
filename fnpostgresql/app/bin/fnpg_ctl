@@ -1,0 +1,18 @@
+#!/bin/bash
+# fnpg_ctl：pg_ctl 入口，已预置 -D 数据目录，可直接 fnpg_ctl status / restart 等。
+
+APP_BASE="/var/apps/asia.xiaoxaio.postgresql"
+PGDATA="${APP_BASE}/var/data"
+BIN="${APP_BASE}/target/pgsql/bin/pg_ctl"
+
+if [ ! -d "$PGDATA" ]; then
+  echo "未找到数据目录 $PGDATA，应用可能尚未完成安装。" >&2
+  exit 1
+fi
+
+if [ -d "${APP_BASE}/target/lib" ]; then
+  LD_LIBRARY_PATH="${APP_BASE}/target/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  export LD_LIBRARY_PATH
+fi
+
+exec "$BIN" -D "$PGDATA" "$@"

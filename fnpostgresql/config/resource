@@ -1,0 +1,16 @@
+{
+  "data-share": {
+    "shares": [
+      {
+        "name": "fnpostgresql/backup"
+      }
+    ]
+  },
+  "usr-local-linker": {
+    "bin": [
+      "bin/fnpsql",
+      "bin/fnpg_dump",
+      "bin/fnpg_ctl"
+    ]
+  }
+}

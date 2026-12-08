@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# 功能：卸载后清理。仅在用户于卸载向导中选择“同时删除数据库数据”时删除数据目录。
+# 用法：由飞牛 fnOS 在移除应用文件后调用。
+# 返回：0 成功。
+#
+# 注意：本脚本完全自包含，不 source 公共库，也不依赖 target 目录。
+
+set -euo pipefail
+
+app_name="${TRIM_APPNAME:-asia.xiaoxaio.postgresql}"
+app_base="/var/apps/${app_name}"
+pkgvar="${TRIM_PKGVAR:-${app_base}/var}"
+data_dir="${pkgvar}/data"
+log_file="${pkgvar}/log/app.log"
+
+log_msg() {
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$log_file" 2>/dev/null || true
+}
+
+remove_flag="$(printf '%s' "${wizard_remove_data:-false}" | tr 'A-Z' 'a-z')"
+
+case "$remove_flag" in
+    true|1|yes|on)
+        # 删除前做路径边界校验，避免变量异常时误删其他目录
+        if [[ "$data_dir" == */data ]] \
+            && [[ "$data_dir" == /var/apps/* || "$data_dir" == /vol* ]] \
+            && [[ -d "$data_dir" ]]; then
+            log_msg "uninstall_callback: 用户选择删除数据，移除 ${data_dir}"
+            rm -rf -- "$data_dir"
+        else
+            log_msg "uninstall_callback: 数据目录路径未通过校验，跳过删除：${data_dir}"
+        fi
+        ;;
+    *)
+        log_msg "uninstall_callback: 保留数据库数据 ${data_dir}"
+        ;;
+esac
+
+exit 0

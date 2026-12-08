@@ -1,0 +1,23 @@
+appname=asia.xiaoxaio.postgresql
+version=18.7.0-1
+display_name=PostgreSQL
+desc=基于 PostgreSQL 18 社区版封装，完整保留官方组件与全部客户端工具（psql、pg_dump、pg_basebackup 等），后续将持续跟随小版本更新。安装时自动解压并初始化数据目录（UTF-8、SCRAM-SHA-256 认证），可通过应用设置调整端口、监听范围、共享内存与连接数。
+source=thirdparty
+platform=x86
+
+maintainer=xiao.luy
+maintainer_url=https://github.com/xiaolu12-up
+distributor=xiao.luy
+distributor_url=https://github.com/xiaolu12-up
+
+os_min_version=1.2.1200
+
+install_type=
+
+ctl_stop=true
+checkport=true
+service_port=${wizard_port}
+
+disable_authorization_path=true
+
+changelog=18.7.0-1：基于 PostgreSQL 18.7 社区版封装（theseus-rs 官方源码 CI 构建，含全部客户端工具与运行库），安装时自动解压并初始化（UTF-8、SCRAM-SHA-256）；安装向导收集端口、postgres 密码、业务库与账号，数据保存在应用数据卷。

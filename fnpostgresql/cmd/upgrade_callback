@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# 功能：升级后处理。补齐可执行权限、确保配置存在、校验大版本兼容，并按需重启服务。
+# 用法：由飞牛 fnOS 在替换应用文件后调用。
+# 返回：0 成功；1 失败（错误信息写入 TRIM_TEMP_LOGFILE）。
+
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "${TRIM_APPDEST:-/var/apps/asia.xiaoxaio.postgresql/target}/scripts/common.sh"
+
+log_msg "upgrade_callback: ${TRIM_OLD_APPVER:-unknown} -> ${TRIM_APPVER:-unknown}"
+
+ensure_dirs
+# 升级包内是新的 postgresql.tar.xz，强制重新解压，避免沿用旧版本二进制
+ensure_pg_tree force
+chmod +x "${APPDEST}"/bin/* 2>/dev/null || true
+
+# 正常情况下沿用升级前的配置；缺失时按向导值或默认值重建
+if [[ ! -f "${PGDATA}/postgresql.conf" ]]; then
+    log_msg "upgrade_callback: 配置文件缺失，重新生成"
+    write_conf_from_wizard
+fi
+
+# 修复历史版本 pg_hba.conf 带引号 "all" 的缺陷（升级后立即生效）
+heal_legacy_hba
+
+# 大版本方向检查与自动迁移：
+#   降级（数据大版本 > 二进制）：拒绝启动，数据已被新大版本写过、旧二进制无法读取
+#   升级（数据大版本 < 二进制）：pg_upgrade 自动迁移（复制模式，失败自动回滚）
+old_major="$(data_major_version || true)"
+new_major="$(pg_version 2>/dev/null | awk -F. '{print $1}')"
+UPGRADED="0"
+if [[ -n "$old_major" && -n "$new_major" && "$old_major" != "$new_major" ]]; then
+    if (( old_major > new_major )); then
+        log_msg "upgrade_callback: 错误，数据目录属于大版本 ${old_major}，无法用 ${new_major} 启动"
+        fail "数据目录属于 PostgreSQL ${old_major}，不能降级为 ${new_major} 启动。请先用 pg_dump 导出数据"
+    fi
+    if ! run_major_upgrade "$old_major" "$new_major"; then
+        fail "大版本升级未完成，服务已回滚到 PostgreSQL ${old_major}，请查看 ${LOG_DIR}/pg_upgrade.log"
+    fi
+fi
+
+if ! bash "${APP_BASE}/cmd/main" start; then
+    fail "升级完成但 PostgreSQL 启动失败，请查看 ${ERR_LOG}"
+fi
+
+# 大版本迁移成功后按官方建议刷新优化器统计信息
+if [[ "$UPGRADED" == "1" ]]; then
+    port="$(current_port)"
+    if ! run_as_app "$PSQL" -X -h "$RUN_DIR" -p "$port" -U "$(current_superuser)" -d postgres \
+            -c "SELECT version();" >>"$ERR_LOG" 2>&1; then
+        log_msg "upgrade_callback: 警告，升级后验证查询失败，请检查 ${ERR_LOG}"
+    fi
+    run_as_app "${PG_HOME}/bin/vacuumdb" --all --analyze-in-vacuum \
+        -h "$RUN_DIR" -p "$port" -U "$(current_superuser)" >>"$ERR_LOG" 2>&1 \
+        || log_msg "upgrade_callback: 警告，vacuumdb 统计刷新失败（不影响升级结果）"
+    log_msg "upgrade_callback: 大版本迁移完成（旧数据保留在 ${DATA_OLD}，确认业务正常后可手动删除）"
+fi
+
+record_pg_version
+log_msg "upgrade_callback: 升级完成"
+exit 0

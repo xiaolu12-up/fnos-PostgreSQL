@@ -1,0 +1,17 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "switch",
+        "field": "wizard_remove_data",
+        "label": "同时删除数据库数据",
+        "initValue": "false"
+      },
+      {
+        "type": "tips",
+        "helpText": "不勾选时数据库文件会保留在应用数据卷，重新安装后可继续使用；勾选后数据将被永久删除且无法恢复。共享目录 fnpostgresql/backup 中的备份文件不受影响。"
+      }
+    ]
+  }
+]

@@ -1,0 +1,14 @@
+* text=auto eol=lf
+
+# 应用包内脚本必须是 LF，否则 fnOS 上会报 bad interpreter
+fnpostgresql/cmd/*        text eol=lf
+fnpostgresql/app/scripts/* text eol=lf
+fnpostgresql/app/bin/*    text eol=lf
+fnpostgresql/manifest     text eol=lf
+fnpostgresql/config/*     text eol=lf
+fnpostgresql/wizard/*     text eol=lf
+
+*.PNG binary
+*.fpk binary
+fnpostgresql/app/postgresql/** -text -diff
+_vendor/**           -text -diff

@@ -1,0 +1,24 @@
+#!/bin/bash
+# fnpg_dump：pg_dump 客户端入口，已预置本应用的 socket 目录与端口。
+# 建议把输出写到共享目录：fnpg_dump -U app -d appdb -f /var/apps/.../share/backup/appdb.sql
+
+APP_BASE="/var/apps/asia.xiaoxaio.postgresql"
+PGDATA="${APP_BASE}/var/data"
+BIN="${APP_BASE}/target/pgsql/bin/pg_dump"
+
+if [ ! -f "${PGDATA}/postgresql.conf" ]; then
+  echo "未找到 ${PGDATA}/postgresql.conf，应用可能尚未完成安装。" >&2
+  exit 1
+fi
+
+PORT="$(awk -F"'" '/^[[:space:]]*port[[:space:]]*=[[:space:]]*'"'"'/{print $2; exit}' "${PGDATA}/postgresql.conf")"
+[ -n "$PORT" ] || PORT=5432
+
+if [ -d "${APP_BASE}/target/lib" ]; then
+  LD_LIBRARY_PATH="${APP_BASE}/target/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  export LD_LIBRARY_PATH
+fi
+
+export PGHOST="${APP_BASE}/var/run"
+export PGPORT="$PORT"
+exec "$BIN" "$@"

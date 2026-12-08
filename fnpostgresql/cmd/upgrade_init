@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# 功能：升级前置处理。停止服务并备份现有配置。
+# 用法：由飞牛 fnOS 在替换应用文件前调用。
+# 返回：0 成功；1 失败。
+#
+# 说明：与 install_init 一样保持自包含——升级时旧版本文件可能已被清空，
+#       不能依赖 target 下的公共库。
+
+set -euo pipefail
+
+app_name="${TRIM_APPNAME:-asia.xiaoxaio.postgresql}"
+app_base="/var/apps/${app_name}"
+pkgvar="${TRIM_PKGVAR:-${app_base}/var}"
+pkgetc="${TRIM_PKGETC:-${app_base}/etc}"
+log_file="${pkgvar}/log/app.log"
+pid_file="${pkgvar}/data/postmaster.pid"
+run_dir="${pkgvar}/run"
+
+log_msg() {
+    mkdir -p "$(dirname "$log_file")" 2>/dev/null || true
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$log_file" 2>/dev/null || true
+}
+
+log_msg "upgrade_init: ${TRIM_OLD_APPVER:-unknown} -> ${TRIM_APPVER:-unknown}"
+
+# 升级会替换 target 目录，先停服务，避免运行中的二进制被替换
+pid="$(head -n 1 "$pid_file" 2>/dev/null | tr -cd '0-9' || true)"
+if [[ -n "$pid" ]] && [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]]; then
+    log_msg "upgrade_init: 停止 PostgreSQL (pid ${pid})"
+    kill -TERM "$pid" 2>/dev/null || true
+    i=0
+    while (( i < 120 )) && kill -0 "$pid" 2>/dev/null; do
+        sleep 1
+        i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        log_msg "upgrade_init: 进程未在 120 秒内退出，发送 SIGKILL"
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$pid_file" "${run_dir}"/.s.PGSQL.* 2>/dev/null || true
+fi
+
+# 保留旧版二进制：大版本升级（pg_upgrade）需要新旧两套 binary 同场。
+# 此时尚未替换应用文件，target/pgsql 仍是旧版本；整体复制到 var/old-pgsql 留底。
+# 若本次升级只是小版本跳跃，upgrade_callback 用不到它，会在升级成功后清理。
+if [[ -d "${app_base}/target/pgsql/bin" ]] && [[ -f "${pkgvar}/data/PG_VERSION" ]]; then
+    log_msg "upgrade_init: 保留旧版二进制到 ${pkgvar}/old-pgsql（约 130MB，用于大版本升级/回滚）"
+    rm -rf "${pkgvar}/old-pgsql" 2>/dev/null || true
+    if cp -a "${app_base}/target/pgsql" "${pkgvar}/old-pgsql" 2>/dev/null; then
+        log_msg "upgrade_init: 旧版二进制保留完成"
+    else
+        log_msg "upgrade_init: 警告，旧版二进制保留失败；跨大版本升级将中止并提示手动迁移"
+    fi
+fi
+
+# 保留配置：备份到 var，升级脚本缺失时 install/upgrade_callback 会自动恢复
+if [[ -f "${pkgvar}/data/postgresql.conf" ]]; then
+    mkdir -p "${pkgvar}/conf.preserved" 2>/dev/null || true
+    if cp -f "${pkgvar}/data/postgresql.conf" "${pkgvar}/conf.preserved/postgresql.conf" 2>/dev/null \
+        && cp -f "${pkgvar}/data/pg_hba.conf" "${pkgvar}/conf.preserved/pg_hba.conf" 2>/dev/null; then
+        log_msg "upgrade_init: 已备份配置到 ${pkgvar}/conf.preserved/"
+    else
+        log_msg "upgrade_init: 警告，备份配置失败"
+    fi
+fi
+
+log_msg "upgrade_init: 完成"
+exit 0

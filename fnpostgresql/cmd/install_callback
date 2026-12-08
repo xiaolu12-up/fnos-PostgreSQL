@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# 功能：安装后初始化。生成配置、initdb 初始化数据目录（UTF-8、SCRAM）、
+#       通过临时实例创建业务库与账号，最后冒烟启动。
+# 用法：由飞牛 fnOS 在应用文件落盘后调用，无需手工执行。
+# 返回：0 成功；1 失败（错误信息写入 TRIM_TEMP_LOGFILE，同时输出到 stderr）。
+
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "${TRIM_APPDEST:-/var/apps/asia.xiaoxaio.postgresql/target}/scripts/common.sh"
+
+postgres_password="${wizard_postgres_password:-}"
+db_name="${wizard_db_name:-appdb}"
+db_user="${wizard_db_user:-app}"
+db_password="${wizard_db_password:-}"
+remote_scope="${wizard_remote_scope:-localhost}"
+postgres_scope="${wizard_postgres_scope:-localhost}"
+create_db="$(normalize_bool "${wizard_create_db:-true}")"
+
+# 文件已落盘：先解压随包的 PostgreSQL 归档，再确认二进制存在，避免后续报出难以理解的错误
+ensure_pg_tree
+if [[ ! -x "$POSTGRES" ]]; then
+    fail "应用包内缺少可执行的 postgres：${POSTGRES}。请确认 postgresql.tar.xz 内容完整"
+fi
+
+log_msg "install_callback: 开始安装初始化"
+ensure_dirs
+
+# 打包或传输过程中可能丢失可执行权限，这里统一补齐
+chmod +x "${PG_HOME}"/bin/* 2>/dev/null || true
+chmod +x "${APPDEST}"/bin/* 2>/dev/null || true
+
+check_libraries
+
+if datadir_initialized; then
+    # 重装/修复安装且数据仍在：沿用数据目录，按本次向导同步账号
+    chmod 700 "$PGDATA" 2>/dev/null || true
+    log_msg "检测到已有数据目录，跳过初始化，按本次向导同步账号"
+
+    # 停止可能在运行的主实例，账号同步需要独占数据目录
+    if is_running; then
+        bash "${APP_BASE}/cmd/main" stop || fail "停止 PostgreSQL 失败"
+    fi
+
+    # 恢复卸载时保留的 postgresql.conf（排序规则、参数沿用旧值）；
+    # pg_hba.conf 不恢复——账号同步探测出真实超级用户名后再统一重写
+    if [[ -f "${PKGVAR}/conf.preserved/postgresql.conf" ]]; then
+        cp -f "${PKGVAR}/conf.preserved/postgresql.conf" "${PKGETC}/postgresql.conf"
+        cp -f "${PKGETC}/postgresql.conf" "${PGDATA}/postgresql.conf"
+        log_msg "已恢复卸载时保留的配置"
+    fi
+
+    # 历史版本的 pg_hba.conf 存在带引号 "all" 的缺陷，先修复再同步
+    heal_legacy_hba
+
+    # 同步会探测/记录真实超级用户名（历史版本可能叫 fnpostgres）
+    if ! sync_accounts "$postgres_password" "$db_name" "$db_user" "$db_password" "$create_db"; then
+        log_msg "账号同步未完成。可登录后手工执行 CREATE ROLE / CREATE DATABASE，或查看 ${ERR_LOG}"
+    fi
+
+    # 此时超级用户名已确定，按本次向导重写 hba（角色名与来源都准确）
+    write_conf_from_wizard "$(bind_address_for_scopes "$postgres_scope" "$remote_scope")"
+else
+    # 全新安装：initdb（UTF-8、SCRAM-SHA-256，超级用户名/密码来自向导）→ 生成配置。
+    # 注意顺序：initdb 会在 PGDATA 写入自己的 postgresql.conf / pg_hba.conf，
+    # 因此托管配置必须在 initdb 之后写入才能生效。
+    initialize_datadir "$postgres_password" "${wizard_super_user:-postgres}"
+
+    write_conf_from_wizard "$(bind_address_for_scopes "$postgres_scope" "$remote_scope")"
+    log_msg "已生成配置文件 ${PKGETC}/postgresql.conf"
+
+    # initdb 已用 pwfile 设置超级用户密码，这里只建业务库与账号
+    if [[ "$create_db" == "true" ]]; then
+        if ! sync_accounts "" "$db_name" "$db_user" "$db_password" "true"; then
+            fail "创建业务库与账号失败，已中止安装，请查看 ${ERR_LOG}"
+        fi
+    else
+        log_msg "按向导要求未创建业务库与账号"
+    fi
+fi
+
+# 冒烟启动：失败则让安装失败，避免留下无法使用的应用
+if ! bash "${APP_BASE}/cmd/main" start; then
+    fail "PostgreSQL 启动失败，请查看 ${ERR_LOG}"
+fi
+
+record_pg_version
+log_msg "install_callback: 安装完成"
+exit 0
